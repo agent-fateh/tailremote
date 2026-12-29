@@ -226,7 +226,8 @@ final class TailRTCSession: @unchecked Sendable {
             }
             if let dataPtr, len >= 2, dataPtr.pointee == 0x21 {
                 let on = dataPtr[1] != 0
-                Task { @MainActor in session.handleMicControl(on: on) }
+                let reason: UInt8 = len >= 3 ? dataPtr[2] : 0
+                Task { @MainActor in session.handleMicControl(on: on, reason: reason) }
                 return
             }
             if let dataPtr, len > 0, dataPtr.pointee >= 0x01, dataPtr.pointee <= 0x09 {
@@ -756,14 +757,14 @@ final class TailRTCSession: @unchecked Sendable {
 
     /// Phone microphone on/off (0x21). Replies with the mic state (0x17) on the input channel.
     @MainActor
-    fileprivate func handleMicControl(on: Bool) {
+    fileprivate func handleMicControl(on: Bool, reason: UInt8) {
         guard !closed else { return }
         let id = ObjectIdentifier(self)
         if on {
             let state = MicSink.shared.start(owner: id)
             sendDataChannelBinary(Data([0x17, state.rawValue]))
         } else {
-            MicSink.shared.stop(owner: id)
+            MicSink.shared.stop(owner: id, reason: reason)
             sendDataChannelBinary(Data([0x17, MicSink.State.off.rawValue]))
         }
     }

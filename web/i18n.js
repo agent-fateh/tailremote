@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'f29b17178cc0';
+export const I18N_VERSION = 'f5f20e524c2f';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -99,6 +99,7 @@ const EN_DICT = {
   "mic.failed": "Could not start the microphone.",
   "mic.inUse": "Another viewer is already using the microphone.",
   "mic.noDriver": "The host has no virtual microphone driver (on a Mac, install BlackHole 2ch).",
+  "mic.stopped": "The microphone was interrupted. Tap Mic to turn it on again.",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",

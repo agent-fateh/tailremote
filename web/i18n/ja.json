@@ -80,6 +80,7 @@
   "mic.failed": "マイクを開始できませんでした。",
   "mic.inUse": "別のビューアがすでにマイクを使用しています。",
   "mic.noDriver": "ホストに仮想マイクのドライバがありません（Macでは BlackHole 2ch をインストールしてください）。",
+  "mic.stopped": "マイクが中断されました。「マイク」をタップして再度オンにしてください。",
   "toolbar.keys": "キー",
   "toolbar.fullscreen": "全画面",
   "toolbar.exitFullscreen": "全画面を終了",

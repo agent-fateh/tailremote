@@ -55,8 +55,16 @@ class MicPcm extends AudioWorkletProcessor {
 registerProcessor('tailremote-mic-pcm', MicPcm);
 `;
 
-export function micControlMessage(on) {
-  return Uint8Array.of(MIC_CONTROL, on ? 1 : 0);
+// Reason codes (third byte of the control message, for the host's log only).
+export const MIC_REASON_USER = 0;
+export const MIC_REASON_HIDDEN = 1;
+export const MIC_REASON_PAGEHIDE = 2;
+export const MIC_REASON_TRACK_ENDED = 3;
+export const MIC_REASON_AUDIO_INTERRUPTED = 4;
+export const MIC_REASON_SESSION_ENDED = 5;
+
+export function micControlMessage(on, reason = MIC_REASON_USER) {
+  return Uint8Array.of(MIC_CONTROL, on ? 1 : 0, reason & 0xff);
 }
 
 export function micAudioMessage(seq, pcm) {
@@ -92,7 +100,7 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
     button.title = on ? t('toolbar.micOff') : t('toolbar.micOn');
   };
 
-  function stop({ notifyHost = true } = {}) {
+  function stop({ notifyHost = true, reason = MIC_REASON_USER } = {}) {
     const active = capture;
     capture = null;
     starting = false;
@@ -103,7 +111,7 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
       session.onMicState = null;
       session.stopMic = null;
       if (notifyHost) {
-        try { session.sendMicControl?.(false); } catch { /* channel already closed */ }
+        try { session.sendMicControl?.(false, reason); } catch { /* channel already closed */ }
       }
     }
     try { node?.port && (node.port.onmessage = null); } catch { /* ignore */ }
@@ -148,7 +156,26 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
         seq = (seq + 1) & 0xffff;
       };
       capture = { session, stream, context, node, source, url };
-      session.stopMic = () => stop({ notifyHost: false });
+      session.stopMic = () => stop({ notifyHost: false, reason: MIC_REASON_SESSION_ENDED });
+      // iOS can end the capture or interrupt audio (another audio source, a call, a route change).
+      // Try to continue after an interruption; if the track is gone, say so instead of staying "on".
+      for (const track of stream.getAudioTracks()) {
+        track.onended = () => {
+          if (capture?.session !== session) return;
+          stop({ reason: MIC_REASON_TRACK_ENDED });
+          showToast(t('mic.stopped'), 5000);
+        };
+      }
+      context.onstatechange = async () => {
+        if (capture?.session !== session || context.state === 'running') return;
+        try {
+          await context.resume();
+        } catch { /* handled below */ }
+        if (capture?.session === session && context.state !== 'running') {
+          stop({ reason: MIC_REASON_AUDIO_INTERRUPTED });
+          showToast(t('mic.stopped'), 5000);
+        }
+      };
       session.onMicState = (state) => {
         if (capture?.session !== session) return;
         if (state === MIC_STATE_ON) {
@@ -182,9 +209,9 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
   };
   // The mic never stays on when the page is hidden (phone locked, tab switched).
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') stop();
+    if (document.visibilityState === 'hidden') stop({ reason: MIC_REASON_HIDDEN });
   });
-  window.addEventListener('pagehide', () => stop());
+  window.addEventListener('pagehide', () => stop({ reason: MIC_REASON_PAGEHIDE }));
   setPressed(false);
 
   return { stop, setAvailable: (available) => { button.hidden = !available; if (!available) stop(); } };

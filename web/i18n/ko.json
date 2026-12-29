@@ -80,6 +80,7 @@
   "mic.failed": "마이크를 시작할 수 없습니다.",
   "mic.inUse": "다른 뷰어가 이미 마이크를 사용하고 있습니다.",
   "mic.noDriver": "호스트에 가상 마이크 드라이버가 없습니다(Mac에서는 BlackHole 2ch를 설치하세요).",
+  "mic.stopped": "마이크가 중단되었습니다. 마이크를 탭하여 다시 켜세요.",
   "toolbar.keys": "키보드",
   "toolbar.fullscreen": "전체 화면",
   "toolbar.exitFullscreen": "전체 화면 종료",

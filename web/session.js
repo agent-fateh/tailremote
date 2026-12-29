@@ -311,9 +311,9 @@ export function initSession({
         }
         return micChannel;
       };
-      session.sendMicControl = (on) => {
+      session.sendMicControl = (on, reason) => {
         if (channel.readyState !== 'open') return false;
-        channel.send(micControlMessage(on));
+        channel.send(micControlMessage(on, reason));
         return true;
       };
       current = session;

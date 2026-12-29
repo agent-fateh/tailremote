@@ -80,6 +80,7 @@
   "mic.failed": "Das Mikrofon konnte nicht gestartet werden.",
   "mic.inUse": "Ein anderer Betrachter verwendet das Mikrofon bereits.",
   "mic.noDriver": "Auf dem Host fehlt ein virtueller Mikrofontreiber (auf dem Mac BlackHole 2ch installieren).",
+  "mic.stopped": "Das Mikrofon wurde unterbrochen. Tippe auf Mikro, um es wieder einzuschalten.",
   "toolbar.keys": "Tasten",
   "toolbar.fullscreen": "Vollbild",
   "toolbar.exitFullscreen": "Vollbild beenden",

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { micAudioMessage, micControlMessage, micErrorKey, micStateErrorKey } from '../web/mic.js';
 
-test('mic control message is [0x21, on]', () => {
-  assert.deepEqual([...micControlMessage(true)], [0x21, 1]);
-  assert.deepEqual([...micControlMessage(false)], [0x21, 0]);
+test('mic control message is [0x21, on, reason]', () => {
+  assert.deepEqual([...micControlMessage(true)], [0x21, 1, 0]);
+  assert.deepEqual([...micControlMessage(false, 1)], [0x21, 0, 1]);
 });
 
 test('mic audio message is 964 bytes: type, version, sequence LE, 960 PCM bytes', () => {

@@ -80,6 +80,7 @@
   "mic.failed": "No se pudo iniciar el micrófono.",
   "mic.inUse": "Otro visor ya está usando el micrófono.",
   "mic.noDriver": "El host no tiene un controlador de micrófono virtual (en Mac, instala BlackHole 2ch).",
+  "mic.stopped": "Se interrumpió el micrófono. Toca Mic para volver a activarlo.",
   "toolbar.keys": "Teclas",
   "toolbar.fullscreen": "Pantalla completa",
   "toolbar.exitFullscreen": "Salir de pantalla completa",

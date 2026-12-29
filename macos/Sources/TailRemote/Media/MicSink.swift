@@ -33,6 +33,7 @@ final class MicSink: @unchecked Sendable {
     private var micOn = false
     private var engine: AVAudioEngine?
     private var teardownItem: DispatchWorkItem?
+    private var configObserver: NSObjectProtocol?
 
     // Ring buffer shared between the network thread (writer) and the audio render thread (reader).
     private var ringLock = os_unfair_lock_s()
@@ -59,7 +60,9 @@ final class MicSink: @unchecked Sendable {
         if engine == nil {
             guard let deviceID = Self.blackHoleDevice() else { return .noDevice }
             do {
-                engine = try makeEngine(outputDevice: deviceID)
+                let created = try makeEngine(outputDevice: deviceID)
+                engine = created
+                observeConfigurationChanges(of: created)
                 Self.makeDefaultInput(deviceID)
             } catch {
                 Self.logger.error("Mic engine failed to start: \(String(describing: error), privacy: .public)")
@@ -69,16 +72,51 @@ final class MicSink: @unchecked Sendable {
         }
         owner = session
         micOn = true
+        Self.logger.info("Mic on")
         return .on
     }
 
+    /// Another app opening or reconfiguring the virtual device (or a sample-rate change) can stop an
+    /// AVAudioEngine. Rebuild it so the phone's mic keeps working instead of silently going quiet.
+    private func observeConfigurationChanges(of watched: AVAudioEngine) {
+        if let existing = configObserver { NotificationCenter.default.removeObserver(existing) }
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: watched, queue: .main
+        ) { [weak self] _ in self?.engineConfigurationChanged(watched) }
+    }
+
+    private func engineConfigurationChanged(_ changed: AVAudioEngine) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard engine === changed, owner != nil else { return }
+        Self.logger.info("Audio configuration changed; restarting the virtual mic")
+        changed.stop()
+        guard let deviceID = Self.blackHoleDevice() else {
+            Self.logger.error("Virtual mic device disappeared")
+            engine = nil
+            return
+        }
+        do {
+            let rebuilt = try makeEngine(outputDevice: deviceID)
+            engine = rebuilt
+            observeConfigurationChanges(of: rebuilt)
+            clearRing()
+        } catch {
+            Self.logger.error("Virtual mic restart failed: \(String(describing: error), privacy: .public)")
+            engine = nil
+        }
+    }
+
     /// Turns the microphone off but keeps the virtual device alive so a running call keeps its input.
-    func stop(owner session: ObjectIdentifier) {
+    func stop(owner session: ObjectIdentifier, reason: UInt8 = 0) {
         stateLock.lock()
         defer { stateLock.unlock() }
         guard owner == session else { return }
         micOn = false
         clearRing()
+        // Reason codes come from the phone page: 0 user, 1 page hidden, 2 page closed,
+        // 3 capture track ended, 4 audio interrupted, 5 session ended.
+        Self.logger.info("Mic off (phone reason \(reason, privacy: .public))")
     }
 
     /// Called when the owning session ends. The device stays for a short grace period.
@@ -89,6 +127,7 @@ final class MicSink: @unchecked Sendable {
         owner = nil
         micOn = false
         clearRing()
+        Self.logger.info("Mic session released")
         let item = DispatchWorkItem { [weak self] in self?.teardownIfIdle() }
         teardownItem?.cancel()
         teardownItem = item

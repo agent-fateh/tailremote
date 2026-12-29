@@ -80,6 +80,7 @@
   "mic.failed": "无法启动麦克风。",
   "mic.inUse": "其他查看者正在使用麦克风。",
   "mic.noDriver": "主机没有虚拟麦克风驱动（Mac 上请安装 BlackHole 2ch）。",
+  "mic.stopped": "麦克风已中断。点按“麦克风”可重新开启。",
   "toolbar.keys": "键盘",
   "toolbar.fullscreen": "全屏",
   "toolbar.exitFullscreen": "退出全屏",
