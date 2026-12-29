@@ -217,6 +217,18 @@ final class TailRTCSession: @unchecked Sendable {
             guard let userData else { return }
             let box = Unmanaged<TailRTCCallbackBox>.fromOpaque(userData).takeUnretainedValue()
             guard let session = box.session else { return }
+            // Phone microphone audio (0x20) goes straight to the mic sink, before the main-thread path,
+            // so playback does not stutter. Mic on/off (0x21) is handled on the main thread.
+            if let dataPtr, len > 0, dataPtr.pointee == 0x20 {
+                MicSink.shared.push(owner: ObjectIdentifier(session), bytes: dataPtr, count: len)
+                session.stateLock.withLock { $0.lastInputActivityNs = DispatchTime.now().uptimeNanoseconds }
+                return
+            }
+            if let dataPtr, len >= 2, dataPtr.pointee == 0x21 {
+                let on = dataPtr[1] != 0
+                Task { @MainActor in session.handleMicControl(on: on) }
+                return
+            }
             if let dataPtr, len > 0, dataPtr.pointee >= 0x01, dataPtr.pointee <= 0x09 {
                 if let input = session.inputSession {
                     input.handle(UnsafeRawBufferPointer(start: dataPtr, count: len))
@@ -742,10 +754,25 @@ final class TailRTCSession: @unchecked Sendable {
         return result
     }
 
+    /// Phone microphone on/off (0x21). Replies with the mic state (0x17) on the input channel.
+    @MainActor
+    fileprivate func handleMicControl(on: Bool) {
+        guard !closed else { return }
+        let id = ObjectIdentifier(self)
+        if on {
+            let state = MicSink.shared.start(owner: id)
+            sendDataChannelBinary(Data([0x17, state.rawValue]))
+        } else {
+            MicSink.shared.stop(owner: id)
+            sendDataChannelBinary(Data([0x17, MicSink.State.off.rawValue]))
+        }
+    }
+
     @MainActor
     func close() {
         guard !closed else { return }
         closed = true
+        MicSink.shared.release(owner: ObjectIdentifier(self))
         inputSession?.stop()
         inputSession = nil
         livenessTask?.cancel()
