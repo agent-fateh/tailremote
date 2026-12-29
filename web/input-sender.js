@@ -14,6 +14,7 @@ const BIN_CLIPBOARD_FILE = 0x13;
 const BIN_SAS_RESULT = 0x14;
 const BIN_CLIPBOARD_RICH = 0x15;
 const BIN_HOST_UPDATE = 0x16;
+const BIN_MIC_STATE = 0x17;
 
 const HOST_UPDATE_STATES = ['idle', 'checking', 'available', 'downloading', 'verifying', 'installing', 'error'];
 const utf8Encoder = new TextEncoder();
@@ -32,6 +33,10 @@ export function decodeHostMessage(data) {
   if (len < 1) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, len);
   const op = bytes[0];
+  if (op === BIN_MIC_STATE) {
+    if (len < 2) return null;
+    return { type: 'mic-state', state: bytes[1] };
+  }
   if (op === BIN_CURSOR_EMBEDDED) {
     if (len < 2) return null;
     return { type: 'cursor-embedded', embedded: bytes[1] !== 0 };

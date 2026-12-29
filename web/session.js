@@ -4,6 +4,7 @@ import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
+import { micControlMessage } from './mic.js';
 import {
   $,
   resetRemoteCursor,
@@ -152,6 +153,7 @@ export function initSession({
     if (!session) return;
     const id = session.id;
     session.id = null;
+    session.stopMic?.();
     session.stopInputRecovery?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -286,6 +288,7 @@ export function initSession({
       const channel = pc.createDataChannel('input');
       channel.binaryType = 'arraybuffer';
       let inputFailed = false;
+      let micChannel = null;
       const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
         pc,
@@ -300,6 +303,18 @@ export function initSession({
         preferHdr,
         id: null,
         offerMaxSize: null,
+      };
+      session.openMicChannel = () => {
+        if (!micChannel || micChannel.readyState === 'closing' || micChannel.readyState === 'closed') {
+          micChannel = pc.createDataChannel('mic', { ordered: false, maxRetransmits: 0 });
+          micChannel.binaryType = 'arraybuffer';
+        }
+        return micChannel;
+      };
+      session.sendMicControl = (on) => {
+        if (channel.readyState !== 'open') return false;
+        channel.send(micControlMessage(on));
+        return true;
       };
       current = session;
       const recoverInput = () => {
@@ -325,6 +340,10 @@ export function initSession({
           if (!msg || current !== session) return;
           if (msg.type === 'host-update-state') {
             ov()?.receiveHostUpdate(msg.update);
+            return;
+          }
+          if (msg.type === 'mic-state') {
+            session.onMicState?.(msg.state);
             return;
           }
           if (msg.type === 'sas-result') {

@@ -554,7 +554,7 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
 
   // Truncated / unknown frames safely return null.
   assert.equal(decodeHostMessage(new Uint8Array([])), null);
-  assert.equal(decodeHostMessage(new Uint8Array([0x17, 7, 1, 2, 3, 4])), null);
+  assert.equal(decodeHostMessage(new Uint8Array([0x18, 7, 1, 2, 3, 4])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x10])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x11, 10, 65])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x12, 0, 5, 0, 0, 0, 65])), null);
@@ -622,4 +622,10 @@ test('inputSender sends plain ASCII sas over reliable channel and flushes pendin
   assert.equal(relFrames.length, 0);
   assert.equal(unrelFrames.length, 0);
   send.cancelPending();
+});
+
+test('decodeHostMessage reads the mic state message', () => {
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x17, 1])), { type: 'mic-state', state: 1 });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x17, 4])), { type: 'mic-state', state: 4 });
+  assert.equal(decodeHostMessage(new Uint8Array([0x17])), null);
 });

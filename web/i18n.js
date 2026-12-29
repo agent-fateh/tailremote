@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6f046e375764';
+export const I18N_VERSION = 'f29b17178cc0';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -91,6 +91,14 @@ const EN_DICT = {
   "toolbar.unmute": "Unmute remote sound",
   "toolbar.mouse": "Mouse",
   "toolbar.mouseAria": "Toggle mouse buttons",
+  "toolbar.mic": "Mic",
+  "toolbar.micOn": "Send this device's microphone to the remote computer",
+  "toolbar.micOff": "Stop sending the microphone",
+  "mic.denied": "Microphone access was denied. Allow it in your browser settings.",
+  "mic.noDevice": "No microphone found on this device.",
+  "mic.failed": "Could not start the microphone.",
+  "mic.inUse": "Another viewer is already using the microphone.",
+  "mic.noDriver": "The host has no virtual microphone driver (on a Mac, install BlackHole 2ch).",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",

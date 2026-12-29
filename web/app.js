@@ -10,6 +10,7 @@ import { installMobileUI } from './mobile-ui.js';
 import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
 import { initSession } from './session.js';
+import { installMic } from './mic.js';
 
 function measureViewerHz() {
   return new Promise((resolve) => {
@@ -216,6 +217,19 @@ function startViewer() {
     }
   };
 
+  // Phone microphone -> host virtual microphone. Hidden unless the host reports "mic": true.
+  const mic = installMic({
+    button: $('mic'),
+    getCurrent,
+    t,
+    showToast: (msg, ms) => transfer.showToast(msg, ms),
+    afterStart: () => {
+      // iOS may pause playback when the microphone starts.
+      if (prefs?.audio && !video.muted) video.play().catch(() => {});
+    },
+  });
+  const syncMicAvailability = () => mic.setAvailable(host?.mic === true);
+
   // Hide the toolbar fullscreen toggle in macOS standalone --app= windows; keep it on Windows.
   const isMacClient = /Mac/i.test(navigator.platform || navigator.userAgent) && !/iPhone|iPad|iPod/i.test(navigator.userAgent);
   const isMacStandalone = () =>
@@ -322,6 +336,7 @@ function startViewer() {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
       host = status;
+      syncMicAvailability();
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();
       }
@@ -469,6 +484,7 @@ function startViewer() {
         const status = await api('/api/status');
         if (getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
         host = status;
+        syncMicAvailability();
         const next = display ? status.displays.find((d) => d.id === display.id) : null;
         if (next) {
           await selectDisplay(next, false, beginSelection(), false);
@@ -617,6 +633,7 @@ function startViewer() {
     getHost,
     setHost: (next) => {
       host = next;
+      syncMicAvailability();
       displaySwitcher?.refresh();
     },
     getDisplay,
