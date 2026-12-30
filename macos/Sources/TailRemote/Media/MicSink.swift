@@ -63,12 +63,16 @@ final class MicSink: @unchecked Sendable {
         teardownItem = nil
         if engine == nil {
             guard let deviceID = Self.blackHoleDevice() else { return .noDevice }
+            // The default input must be switched BEFORE the engine starts. Switching it afterwards
+            // makes macOS move the engine's output away from BlackHole, so apps hear silence even
+            // though the engine still reports that it is running (reproduced and measured).
+            Self.makeDefaultInput(deviceID)
             do {
                 let created = try makeEngine(outputDevice: deviceID)
                 engine = created
                 observeConfigurationChanges(of: created)
-                Self.makeDefaultInput(deviceID)
             } catch {
+                Self.restoreDefaultInput()
                 Self.logger.error("Mic engine failed to start: \(String(describing: error), privacy: .public)")
                 engine = nil
                 return .failed
