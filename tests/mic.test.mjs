@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { micAudioMessage, micControlMessage, micErrorKey, micStateErrorKey } from '../web/mic.js';
+import { micArmMessage, micAudioMessage, micControlMessage, micErrorKey, micStateErrorKey } from '../web/mic.js';
 
 test('mic control message is [0x21, on, reason]', () => {
   assert.deepEqual([...micControlMessage(true)], [0x21, 1, 0]);
@@ -27,4 +27,9 @@ test('mic error keys', () => {
   assert.equal(micStateErrorKey(4), 'mic.inUse');
   assert.equal(micStateErrorKey(3), 'mic.failed');
   assert.equal(micStateErrorKey(1), null);
+});
+
+test('mic arm message is [0x22, on]', () => {
+  assert.deepEqual([...micArmMessage(true)], [0x22, 1]);
+  assert.deepEqual([...micArmMessage(false)], [0x22, 0]);
 });

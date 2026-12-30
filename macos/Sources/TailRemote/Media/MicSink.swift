@@ -34,6 +34,13 @@ final class MicSink: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var teardownItem: DispatchWorkItem?
     private var configObserver: NSObjectProtocol?
+    // Automatic mode: while "armed", the Mac watches for another app recording from the virtual mic
+    // and tells the phone (0x18) so it can start its microphone.
+    private var armedOwner: ObjectIdentifier?
+    private var armTimer: DispatchSourceTimer?
+    private var armNotify: ((Bool) -> Void)?
+    private var requested = false
+    private var lastOthersRecording = Date.distantPast
 
     // Ring buffer shared between the network thread (writer) and the audio render thread (reader).
     private var ringLock = os_unfair_lock_s()
@@ -131,6 +138,7 @@ final class MicSink: @unchecked Sendable {
     func release(owner session: ObjectIdentifier) {
         stateLock.lock()
         defer { stateLock.unlock() }
+        disarmLocked(session)
         guard owner == session else { return }
         owner = nil
         micOn = false
@@ -149,7 +157,102 @@ final class MicSink: @unchecked Sendable {
         running.stop()
         engine = nil
         teardownItem = nil
-        Self.restoreDefaultInput()
+        if armedOwner == nil { Self.restoreDefaultInput() }
+    }
+
+    // MARK: - Automatic mode (main thread)
+
+    /// Starts watching for apps that record from the virtual mic. `notify(true)` is called when one
+    /// starts, `notify(false)` about 2 seconds after the last one stops.
+    func arm(owner session: ObjectIdentifier, notify: @escaping (Bool) -> Void) -> State {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        if let current = armedOwner, current != session { return .inUse }
+        guard let deviceID = Self.blackHoleDevice() else { return .noDevice }
+        Self.makeDefaultInput(deviceID)
+        armedOwner = session
+        armNotify = notify
+        requested = false
+        armTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "tailremote.mic.watch", qos: .utility))
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        timer.setEventHandler { [weak self] in self?.pollOtherRecorders(deviceID) }
+        armTimer = timer
+        timer.resume()
+        Self.logger.info("Automatic mic armed")
+        return .on
+    }
+
+    func disarm(owner session: ObjectIdentifier) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        disarmLocked(session)
+    }
+
+    private func disarmLocked(_ session: ObjectIdentifier) {
+        guard armedOwner == session else { return }
+        armTimer?.cancel()
+        armTimer = nil
+        armedOwner = nil
+        armNotify = nil
+        requested = false
+        Self.logger.info("Automatic mic disarmed")
+        if engine == nil && owner == nil { Self.restoreDefaultInput() }
+    }
+
+    private func pollOtherRecorders(_ device: AudioDeviceID) {
+        let others = Self.otherProcessRecording(on: device)
+        var callback: ((Bool) -> Void)?
+        var value = false
+        stateLock.lock()
+        if others {
+            lastOthersRecording = Date()
+            if !requested { requested = true; callback = armNotify; value = true }
+        } else if requested && Date().timeIntervalSince(lastOthersRecording) >= 2.0 {
+            requested = false
+            callback = armNotify
+            value = false
+        }
+        stateLock.unlock()
+        if let callback {
+            Self.logger.info("Another app \(value ? "started" : "stopped", privacy: .public) recording from the virtual mic")
+            callback(value)
+        }
+    }
+
+    /// True when a process other than TailRemote has audio input running on `device`.
+    private static func otherProcessRecording(on device: AudioDeviceID) -> Bool {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        for process in objectList(system, kAudioHardwarePropertyProcessObjectList) {
+            guard uint32Property(process, kAudioProcessPropertyIsRunningInput) == 1,
+                  pid_t(uint32Property(process, kAudioProcessPropertyPID)) != getpid() else { continue }
+            if objectList(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput).contains(device) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func objectList(
+        _ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var result = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &result) == noErr else { return [] }
+        return result
+    }
+
+    private static func uint32Property(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32 {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value)
+        return value
     }
 
     /// At launch: if a previous run crashed while the virtual mic was the default input, undo it.
@@ -342,6 +445,7 @@ final class MicSink: @unchecked Sendable {
 
     /// Makes BlackHole the default input and remembers the previous one on disk.
     private static func makeDefaultInput(_ blackHole: AudioDeviceID) {
+        if defaultInputDevice() == blackHole { return }
         if let current = defaultInputDevice(), current != blackHole, let currentUID = uid(of: current) {
             UserDefaults.standard.set(currentUID, forKey: previousInputKey)
         }

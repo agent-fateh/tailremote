@@ -220,6 +220,7 @@ function startViewer() {
   // Phone microphone -> host virtual microphone. Hidden unless the host reports "mic": true.
   const mic = installMic({
     button: $('mic'),
+    autoButton: $('micAuto'),
     getCurrent,
     t,
     showToast: (msg, ms) => transfer.showToast(msg, ms),

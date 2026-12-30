@@ -7,6 +7,7 @@
 
 export const MIC_AUDIO = 0x20;
 export const MIC_CONTROL = 0x21;
+export const MIC_ARM = 0x22;
 export const MIC_STATE_OFF = 0;
 export const MIC_STATE_ON = 1;
 export const MIC_STATE_NO_DEVICE = 2;
@@ -63,9 +64,14 @@ export const MIC_REASON_PAGEHIDE = 2;
 export const MIC_REASON_TRACK_ENDED = 3;
 export const MIC_REASON_AUDIO_INTERRUPTED = 4;
 export const MIC_REASON_SESSION_ENDED = 5;
+export const MIC_REASON_AUTO_RELEASED = 6;
 
 export function micControlMessage(on, reason = MIC_REASON_USER) {
   return Uint8Array.of(MIC_CONTROL, on ? 1 : 0, reason & 0xff);
+}
+
+export function micArmMessage(on) {
+  return Uint8Array.of(MIC_ARM, on ? 1 : 0);
 }
 
 export function micAudioMessage(seq, pcm) {
@@ -92,9 +98,29 @@ export function micStateErrorKey(state) {
   return null;
 }
 
-export function installMic({ button, getCurrent, t, showToast, afterStart }) {
-  let capture = null; // { session, stream, context, node, source, url }
+export function installMic({ button, autoButton, getCurrent, t, showToast, afterStart }) {
+  let capture = null; // { session, stream, context, node, source, url, auto }
   let starting = false;
+  // Automatic mode: the host tells the page when another app records from the virtual mic.
+  // The audio context is created in the tap that switches Auto on, because iOS only allows
+  // audio to start from a user gesture.
+  let autoOn = false;
+  let autoPending = false;
+  let shared = null; // { context, url, ready }
+
+  const setAutoPressed = (on) => {
+    autoOn = on;
+    autoButton.setAttribute('aria-pressed', String(on));
+    autoButton.title = on ? t('toolbar.micAutoOff') : t('toolbar.micAutoOn');
+  };
+
+  function closeShared() {
+    if (!shared) return;
+    const { context, url } = shared;
+    shared = null;
+    context?.close?.().catch(() => {});
+    if (url) URL.revokeObjectURL(url);
+  }
 
   const setPressed = (on) => {
     button.setAttribute('aria-pressed', String(on));
@@ -119,11 +145,11 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
     try { source?.disconnect(); } catch { /* ignore */ }
     try { node?.disconnect(); } catch { /* ignore */ }
     for (const track of stream?.getTracks?.() || []) track.stop();
-    context?.close?.().catch(() => {});
+    if (context && context !== shared?.context) context.close?.().catch(() => {});
     if (url) URL.revokeObjectURL(url);
   }
 
-  async function start() {
+  async function start({ auto = false } = {}) {
     const session = getCurrent();
     if (!session?.id || starting || capture) return;
     starting = true;
@@ -139,10 +165,15 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
         video: false,
       });
       if (getCurrent() !== session || !session.id) throw Object.assign(new Error('session ended'), { silent: true });
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      context = new AudioCtx({ latencyHint: 'interactive' });
-      url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }));
-      await context.audioWorklet.addModule(url);
+      if (shared && shared.context.state !== 'closed') {
+        await shared.ready;
+        context = shared.context;
+      } else {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        context = new AudioCtx({ latencyHint: 'interactive' });
+        url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }));
+        await context.audioWorklet.addModule(url);
+      }
       const source = context.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(context, 'tailremote-mic-pcm', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
       source.connect(node);
@@ -156,7 +187,7 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
         channel.send(micAudioMessage(seq, new Int16Array(data)));
         seq = (seq + 1) & 0xffff;
       };
-      capture = { session, stream, context, node, source, url };
+      capture = { session, stream, context, node, source, url, auto };
       session.stopMic = () => stop({ notifyHost: false, reason: MIC_REASON_SESSION_ENDED });
       // iOS can end the capture or interrupt audio (another audio source, a call, a route change).
       // Try to continue after an interruption; if the track is gone, say so instead of staying "on".
@@ -194,10 +225,14 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
       if (capture?.session === session) stop();
       else {
         for (const track of stream?.getTracks?.() || []) track.stop();
-        context?.close?.().catch(() => {});
+        if (context && context !== shared?.context) context.close?.().catch(() => {});
         if (url) URL.revokeObjectURL(url);
       }
-      if (!error?.silent) showToast(t(micErrorKey(error)), 5000);
+      if (!error?.silent) {
+        // An automatic start has no tap behind it, so the browser may refuse; ask for a tap instead.
+        const refused = error?.name === 'NotAllowedError' || error?.name === 'SecurityError';
+        showToast(t(auto && refused ? 'mic.tapToAllow' : micErrorKey(error)), 5000);
+      }
     } finally {
       starting = false;
       button.disabled = false;
@@ -222,5 +257,64 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
   window.addEventListener('pagehide', () => stop({ reason: MIC_REASON_PAGEHIDE }));
   setPressed(false);
 
-  return { stop, setAvailable: (available) => { button.hidden = !available; if (!available) stop(); } };
+  function resetAuto(session) {
+    autoPending = false;
+    setAutoPressed(false);
+    closeShared();
+    if (session) {
+      session.onMicRequest = null;
+      session.onMicArmState = null;
+      session.micAutoEnd = null;
+    }
+  }
+
+  autoButton.onclick = () => {
+    const session = getCurrent();
+    if (!session?.id) return;
+    if (autoOn || autoPending) {
+      try { session.sendMicArm?.(false); } catch { /* channel already closed */ }
+      if (capture?.auto) stop({ reason: MIC_REASON_USER });
+      resetAuto(session);
+      return;
+    }
+    autoPending = true;
+    // Created inside the tap on purpose (see the note above).
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const context = new AudioCtx({ latencyHint: 'interactive' });
+      const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }));
+      const ready = context.audioWorklet.addModule(url).then(() => context.resume()).catch(() => {});
+      shared = { context, url, ready };
+    } catch { shared = null; }
+    session.onMicArmState = (state) => {
+      if (getCurrent() !== session) return;
+      if (state === 1) {
+        autoPending = false;
+        setAutoPressed(true);
+        return;
+      }
+      resetAuto(session);
+      if (state === MIC_STATE_NO_DEVICE) showToast(t('mic.noDriver'), 5000);
+    };
+    session.onMicRequest = (requested) => {
+      if (getCurrent() !== session || !autoOn) return;
+      if (requested) {
+        if (!capture && !starting) start({ auto: true });
+      } else if (capture?.auto) {
+        stop({ reason: MIC_REASON_AUTO_RELEASED });
+      }
+    };
+    session.micAutoEnd = () => resetAuto(session);
+    if (!session.sendMicArm?.(true)) resetAuto(session);
+  };
+  setAutoPressed(false);
+
+  return {
+    stop,
+    setAvailable: (available) => {
+      button.hidden = !available;
+      autoButton.hidden = !available;
+      if (!available) { stop(); resetAuto(getCurrent()); }
+    },
+  };
 }

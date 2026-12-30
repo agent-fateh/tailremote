@@ -230,6 +230,11 @@ final class TailRTCSession: @unchecked Sendable {
                 Task { @MainActor in session.handleMicControl(on: on, reason: reason) }
                 return
             }
+            if let dataPtr, len >= 2, dataPtr.pointee == 0x22 {
+                let arm = dataPtr[1] != 0
+                Task { @MainActor in session.handleMicArm(on: arm) }
+                return
+            }
             if let dataPtr, len > 0, dataPtr.pointee >= 0x01, dataPtr.pointee <= 0x09 {
                 if let input = session.inputSession {
                     input.handle(UnsafeRawBufferPointer(start: dataPtr, count: len))
@@ -766,6 +771,26 @@ final class TailRTCSession: @unchecked Sendable {
         } else {
             MicSink.shared.stop(owner: id, reason: reason)
             sendDataChannelBinary(Data([0x17, MicSink.State.off.rawValue]))
+        }
+    }
+
+    /// Automatic mic on/off (0x22). Replies 0x19 with 1 armed, 0 off, 2 no virtual device.
+    /// While armed, 0x18 tells the phone when another app starts (1) or stops (0) recording.
+    @MainActor
+    fileprivate func handleMicArm(on: Bool) {
+        guard !closed else { return }
+        let id = ObjectIdentifier(self)
+        if on {
+            let state = MicSink.shared.arm(owner: id) { [weak self] requested in
+                Task { @MainActor in
+                    self?.sendDataChannelBinary(Data([0x18, requested ? 1 : 0]))
+                }
+            }
+            let reply: UInt8 = state == .on ? 1 : (state == .noDevice ? 2 : 0)
+            sendDataChannelBinary(Data([0x19, reply]))
+        } else {
+            MicSink.shared.disarm(owner: id)
+            sendDataChannelBinary(Data([0x19, 0]))
         }
     }
 

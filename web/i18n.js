@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'f5f20e524c2f';
+export const I18N_VERSION = '4aba5318426c';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -100,6 +100,10 @@ const EN_DICT = {
   "mic.inUse": "Another viewer is already using the microphone.",
   "mic.noDriver": "The host has no virtual microphone driver (on a Mac, install BlackHole 2ch).",
   "mic.stopped": "The microphone was interrupted. Tap Mic to turn it on again.",
+  "toolbar.micAuto": "Auto",
+  "toolbar.micAutoOn": "Start the microphone automatically when an app on the remote computer records",
+  "toolbar.micAutoOff": "Turn off automatic microphone",
+  "mic.tapToAllow": "An app wants the microphone. Tap Mic to allow.",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",

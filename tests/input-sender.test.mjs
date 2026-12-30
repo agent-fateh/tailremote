@@ -554,7 +554,7 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
 
   // Truncated / unknown frames safely return null.
   assert.equal(decodeHostMessage(new Uint8Array([])), null);
-  assert.equal(decodeHostMessage(new Uint8Array([0x18, 7, 1, 2, 3, 4])), null);
+  assert.equal(decodeHostMessage(new Uint8Array([0x1f, 7, 1, 2, 3, 4])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x10])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x11, 10, 65])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x12, 0, 5, 0, 0, 0, 65])), null);
@@ -628,4 +628,11 @@ test('decodeHostMessage reads the mic state message', () => {
   assert.deepEqual(decodeHostMessage(new Uint8Array([0x17, 1])), { type: 'mic-state', state: 1 });
   assert.deepEqual(decodeHostMessage(new Uint8Array([0x17, 4])), { type: 'mic-state', state: 4 });
   assert.equal(decodeHostMessage(new Uint8Array([0x17])), null);
+});
+
+test('decodeHostMessage reads the mic request and arm state messages', () => {
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x18, 1])), { type: 'mic-request', requested: true });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x18, 0])), { type: 'mic-request', requested: false });
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x19, 1])), { type: 'mic-arm-state', state: 1 });
+  assert.equal(decodeHostMessage(new Uint8Array([0x19])), null);
 });

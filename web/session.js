@@ -4,7 +4,7 @@ import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
-import { micControlMessage } from './mic.js';
+import { micArmMessage, micControlMessage } from './mic.js';
 import {
   $,
   resetRemoteCursor,
@@ -154,6 +154,7 @@ export function initSession({
     const id = session.id;
     session.id = null;
     session.stopMic?.();
+    session.micAutoEnd?.();
     session.stopInputRecovery?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -316,6 +317,11 @@ export function initSession({
         channel.send(micControlMessage(on, reason));
         return true;
       };
+      session.sendMicArm = (on) => {
+        if (channel.readyState !== 'open') return false;
+        channel.send(micArmMessage(on));
+        return true;
+      };
       current = session;
       const recoverInput = () => {
         if (current !== session) return;
@@ -344,6 +350,14 @@ export function initSession({
           }
           if (msg.type === 'mic-state') {
             session.onMicState?.(msg.state);
+            return;
+          }
+          if (msg.type === 'mic-request') {
+            session.onMicRequest?.(msg.requested);
+            return;
+          }
+          if (msg.type === 'mic-arm-state') {
+            session.onMicArmState?.(msg.state);
             return;
           }
           if (msg.type === 'sas-result') {
