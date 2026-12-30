@@ -1,4 +1,4 @@
-export const I18N_VERSION = '4aba5318426c';
+export const I18N_VERSION = '05657ed78856';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -92,17 +92,15 @@ const EN_DICT = {
   "toolbar.mouse": "Mouse",
   "toolbar.mouseAria": "Toggle mouse buttons",
   "toolbar.mic": "Mic",
-  "toolbar.micOn": "Send this device's microphone to the remote computer",
+  "toolbar.micOn": "Turn on the microphone. It starts when an app on the remote computer records.",
   "toolbar.micOff": "Stop sending the microphone",
+  "toolbar.micListening": "Waiting for an app to record. Tap to turn the microphone off.",
   "mic.denied": "Microphone access was denied. Allow it in your browser settings.",
   "mic.noDevice": "No microphone found on this device.",
   "mic.failed": "Could not start the microphone.",
   "mic.inUse": "Another viewer is already using the microphone.",
   "mic.noDriver": "The host has no virtual microphone driver (on a Mac, install BlackHole 2ch).",
   "mic.stopped": "The microphone was interrupted. Tap Mic to turn it on again.",
-  "toolbar.micAuto": "Auto",
-  "toolbar.micAutoOn": "Start the microphone automatically when an app on the remote computer records",
-  "toolbar.micAutoOff": "Turn off automatic microphone",
   "mic.tapToAllow": "An app wants the microphone. Tap Mic to allow.",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",

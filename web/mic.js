@@ -98,20 +98,27 @@ export function micStateErrorKey(state) {
   return null;
 }
 
-export function installMic({ button, autoButton, getCurrent, t, showToast, afterStart }) {
-  let capture = null; // { session, stream, context, node, source, url, auto }
+export function installMic({ button, getCurrent, t, showToast, afterStart }) {
+  // One button, three looks:
+  //   off        aria-pressed="false"  nothing happens
+  //   listening  aria-pressed="mixed"  the host watches for apps that record; nothing is captured yet
+  //   live       aria-pressed="true"   the phone microphone is streaming to the host
+  // The first tap puts the button in "listening". When another app on the host starts recording from
+  // the virtual mic, the page starts the microphone by itself and stops it when that app stops.
+  let capture = null; // { session, stream, context, node, source, url, auto, live }
   let starting = false;
-  // Automatic mode: the host tells the page when another app records from the virtual mic.
-  // The audio context is created in the tap that switches Auto on, because iOS only allows
-  // audio to start from a user gesture.
-  let autoOn = false;
-  let autoPending = false;
+  let listening = false;
+  let pendingArm = false;
+  let needsTap = false; // an automatic start was refused by the browser; the next tap starts it
+  // The audio context is created inside the tap that arms the button, because iOS only allows audio
+  // to start from a user gesture.
   let shared = null; // { context, url, ready }
 
-  const setAutoPressed = (on) => {
-    autoOn = on;
-    autoButton.setAttribute('aria-pressed', String(on));
-    autoButton.title = on ? t('toolbar.micAutoOff') : t('toolbar.micAutoOn');
+  const render = () => {
+    const live = !!capture?.live;
+    const waiting = listening || pendingArm;
+    button.setAttribute('aria-pressed', live ? 'true' : waiting ? 'mixed' : 'false');
+    button.title = live ? t('toolbar.micOff') : waiting ? t('toolbar.micListening') : t('toolbar.micOn');
   };
 
   function closeShared() {
@@ -122,17 +129,11 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
     if (url) URL.revokeObjectURL(url);
   }
 
-  const setPressed = (on) => {
-    button.setAttribute('aria-pressed', String(on));
-    button.title = on ? t('toolbar.micOff') : t('toolbar.micOn');
-  };
-
   function stop({ notifyHost = true, reason = MIC_REASON_USER } = {}) {
     const active = capture;
     capture = null;
     starting = false;
-    setPressed(false);
-    if (!active) return;
+    if (!active) { render(); return; }
     const { session, stream, context, node, source, url } = active;
     if (session) {
       session.onMicState = null;
@@ -147,19 +148,18 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
     for (const track of stream?.getTracks?.() || []) track.stop();
     if (context && context !== shared?.context) context.close?.().catch(() => {});
     if (url) URL.revokeObjectURL(url);
+    render();
   }
 
   async function start({ auto = false } = {}) {
     const session = getCurrent();
     if (!session?.id || starting || capture) return;
     starting = true;
-    setPressed(false);
-    button.disabled = true;
     let stream = null;
     let context = null;
     let url = null;
     try {
-      // getUserMedia runs inside the tap so iOS Safari shows its permission prompt.
+      // For a manual start, getUserMedia runs inside the tap so iOS Safari can show its prompt.
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
         video: false,
@@ -187,7 +187,7 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
         channel.send(micAudioMessage(seq, new Int16Array(data)));
         seq = (seq + 1) & 0xffff;
       };
-      capture = { session, stream, context, node, source, url, auto };
+      capture = { session, stream, context, node, source, url, auto, live: false };
       session.stopMic = () => stop({ notifyHost: false, reason: MIC_REASON_SESSION_ENDED });
       // iOS can end the capture or interrupt audio (another audio source, a call, a route change).
       // Try to continue after an interruption; if the track is gone, say so instead of staying "on".
@@ -212,7 +212,8 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
         if (capture?.session !== session) return;
         if (state === MIC_STATE_ON) {
           hostOn = true;
-          setPressed(true);
+          capture.live = true;
+          render();
           afterStart?.();
           return;
         }
@@ -220,6 +221,7 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
         stop({ notifyHost: false });
         if (key) showToast(t(key), 5000);
       };
+      needsTap = false;
       session.sendMicControl(true);
     } catch (error) {
       if (capture?.session === session) stop();
@@ -229,55 +231,38 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
         if (url) URL.revokeObjectURL(url);
       }
       if (!error?.silent) {
-        // An automatic start has no tap behind it, so the browser may refuse; ask for a tap instead.
+        // An automatic start has no tap behind it, so the browser may refuse it: ask for a tap.
         const refused = error?.name === 'NotAllowedError' || error?.name === 'SecurityError';
+        if (auto && refused) needsTap = true;
         showToast(t(auto && refused ? 'mic.tapToAllow' : micErrorKey(error)), 5000);
       }
     } finally {
       starting = false;
-      button.disabled = false;
+      render();
     }
   }
 
-  button.onclick = () => {
-    if (capture) stop();
-    else start();
-  };
-  // The mic never stays on when the page is hidden (phone locked, tab switched).
-  // A short interruption (notification, Control Center, quick app switch) is tolerated: the mic
-  // stops only if the page stays hidden for HIDDEN_GRACE_MS.
-  let hiddenTimer = 0;
-  document.addEventListener('visibilitychange', () => {
-    clearTimeout(hiddenTimer);
-    hiddenTimer = 0;
-    if (document.visibilityState === 'hidden' && capture) {
-      hiddenTimer = setTimeout(() => stop({ reason: MIC_REASON_HIDDEN }), HIDDEN_GRACE_MS);
-    }
-  });
-  window.addEventListener('pagehide', () => stop({ reason: MIC_REASON_PAGEHIDE }));
-  setPressed(false);
-
-  function resetAuto(session) {
-    autoPending = false;
-    setAutoPressed(false);
+  function resetListening(session) {
+    listening = false;
+    pendingArm = false;
+    needsTap = false;
     closeShared();
     if (session) {
       session.onMicRequest = null;
       session.onMicArmState = null;
       session.micAutoEnd = null;
     }
+    render();
   }
 
-  autoButton.onclick = () => {
-    const session = getCurrent();
-    if (!session?.id) return;
-    if (autoOn || autoPending) {
-      try { session.sendMicArm?.(false); } catch { /* channel already closed */ }
-      if (capture?.auto) stop({ reason: MIC_REASON_USER });
-      resetAuto(session);
-      return;
-    }
-    autoPending = true;
+  function turnOff(session) {
+    try { session?.sendMicArm?.(false); } catch { /* channel already closed */ }
+    if (capture) stop({ reason: MIC_REASON_USER });
+    resetListening(session);
+  }
+
+  function arm(session) {
+    pendingArm = true;
     // Created inside the tap on purpose (see the note above).
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -289,32 +274,60 @@ export function installMic({ button, autoButton, getCurrent, t, showToast, after
     session.onMicArmState = (state) => {
       if (getCurrent() !== session) return;
       if (state === 1) {
-        autoPending = false;
-        setAutoPressed(true);
+        pendingArm = false;
+        listening = true;
+        render();
         return;
       }
-      resetAuto(session);
+      resetListening(session);
       if (state === MIC_STATE_NO_DEVICE) showToast(t('mic.noDriver'), 5000);
     };
     session.onMicRequest = (requested) => {
-      if (getCurrent() !== session || !autoOn) return;
+      if (getCurrent() !== session || !listening) return;
       if (requested) {
         if (!capture && !starting) start({ auto: true });
       } else if (capture?.auto) {
         stop({ reason: MIC_REASON_AUTO_RELEASED });
       }
     };
-    session.micAutoEnd = () => resetAuto(session);
-    if (!session.sendMicArm?.(true)) resetAuto(session);
+    session.micAutoEnd = () => resetListening(session);
+    if (!session.sendMicArm?.(true)) resetListening(session);
+    else render();
+  }
+
+  button.onclick = () => {
+    const session = getCurrent();
+    if (!session?.id) return;
+    if (needsTap) {
+      // The browser refused the automatic start; this tap is the permission gesture.
+      start();
+      return;
+    }
+    if (capture || listening || pendingArm) turnOff(session);
+    else arm(session);
   };
-  setAutoPressed(false);
+
+  // The mic never stays on when the page is hidden (phone locked, tab switched).
+  // A short interruption (notification, Control Center, quick app switch) is tolerated: the mic
+  // stops only if the page stays hidden for HIDDEN_GRACE_MS.
+  let hiddenTimer = 0;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(hiddenTimer);
+    hiddenTimer = 0;
+    if (document.visibilityState === 'hidden') {
+      if (capture) hiddenTimer = setTimeout(() => stop({ reason: MIC_REASON_HIDDEN }), HIDDEN_GRACE_MS);
+    } else {
+      shared?.context?.resume?.().catch(() => {});
+    }
+  });
+  window.addEventListener('pagehide', () => stop({ reason: MIC_REASON_PAGEHIDE }));
+  render();
 
   return {
     stop,
     setAvailable: (available) => {
       button.hidden = !available;
-      autoButton.hidden = !available;
-      if (!available) { stop(); resetAuto(getCurrent()); }
+      if (!available) turnOff(getCurrent());
     },
   };
 }
