@@ -42,6 +42,10 @@ final class MicSink: @unchecked Sendable {
     private var ringCount = 0
     private var playing = false
     private var lastSequence: UInt16?
+    // Diagnostics: counts and a peak number only, never audio. Logged at most every 2 seconds.
+    private var statPieces = 0
+    private var statPeak = 0
+    private var statSince = DispatchTime.now().uptimeNanoseconds
 
     private init() {
         ring = UnsafeMutablePointer<Int16>.allocate(capacity: Self.capacitySamples)
@@ -171,9 +175,20 @@ final class MicSink: @unchecked Sendable {
         }
         lastSequence = sequence
         let pcm = bytes + 4
+        var peak = 0
         for i in 0..<Self.samplesPerPiece {
             let sample = Int16(bitPattern: UInt16(pcm[2 * i]) | (UInt16(pcm[2 * i + 1]) << 8))
+            peak = max(peak, abs(Int(sample)))
             appendLocked(sample)
+        }
+        statPieces += 1
+        statPeak = max(statPeak, peak)
+        let now = DispatchTime.now().uptimeNanoseconds
+        if now - statSince >= 2_000_000_000 {
+            Self.logger.info("Mic audio arriving: \(self.statPieces, privacy: .public) pieces in 2s, peak \(self.statPeak, privacy: .public)/32767")
+            statPieces = 0
+            statPeak = 0
+            statSince = now
         }
     }
 

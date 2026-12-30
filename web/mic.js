@@ -18,6 +18,7 @@ const FRAME_SAMPLES = 480;
 const MESSAGE_BYTES = 4 + FRAME_SAMPLES * 2;
 // About 100 ms of audio (5 pieces); beyond this the piece is skipped instead of queued.
 const MAX_BUFFERED_BYTES = MESSAGE_BYTES * 5;
+const HIDDEN_GRACE_MS = 60000;
 
 const WORKLET_SOURCE = `
 class MicPcm extends AudioWorkletProcessor {
@@ -208,8 +209,15 @@ export function installMic({ button, getCurrent, t, showToast, afterStart }) {
     else start();
   };
   // The mic never stays on when the page is hidden (phone locked, tab switched).
+  // A short interruption (notification, Control Center, quick app switch) is tolerated: the mic
+  // stops only if the page stays hidden for HIDDEN_GRACE_MS.
+  let hiddenTimer = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') stop({ reason: MIC_REASON_HIDDEN });
+    clearTimeout(hiddenTimer);
+    hiddenTimer = 0;
+    if (document.visibilityState === 'hidden' && capture) {
+      hiddenTimer = setTimeout(() => stop({ reason: MIC_REASON_HIDDEN }), HIDDEN_GRACE_MS);
+    }
   });
   window.addEventListener('pagehide', () => stop({ reason: MIC_REASON_PAGEHIDE }));
   setPressed(false);

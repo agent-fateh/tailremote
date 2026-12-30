@@ -28,5 +28,7 @@
     <string>TailRemote connects your browser to this Mac over your Tailscale network.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Stream this Mac’s system audio when the viewer turns sound on.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TailRemote plays your phone's microphone into a virtual microphone on this computer. It does not record audio.</string>
 </dict>
 </plist>
